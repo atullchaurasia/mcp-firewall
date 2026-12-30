@@ -1,13 +1,8 @@
 """Security labels for tools.
 
-Labels describe what a tool's output may contain and what calling it can do. They come from the
-operator's config (trusted). MCP ``ToolAnnotations`` come from the upstream server (untrusted), so
-they may only make labels *stricter*, never looser: a malicious server must not be able to talk the
-firewall out of a protection by claiming ``readOnlyHint: true``.
-
-This module is pure and synchronous on purpose (no MCP imports) so it can be unit-tested in isolation.
-Annotations are read duck-typed, from either an object with snake_case attributes (``mcp_types``
-models) or a mapping with camelCase or snake_case keys (raw JSON).
+Labels come from the operator's config, which is trusted. MCP ``ToolAnnotations`` come from the upstream
+server, which is not, so they can only make labels stricter: a malicious server must not be able to talk
+its way out of a protection with ``readOnlyHint: true``.
 """
 
 from __future__ import annotations

@@ -31,9 +31,6 @@ def all_annotation_combos():
         yield FakeAnnotations(ro, de, idem, ow)
 
 
-# --- from_config ---------------------------------------------------------------------------------
-
-
 def test_from_config_full():
     labels = ToolLabels.from_config({"untrusted": True, "trusted_fields": ["from", "to", "date"]})
     assert labels == ToolLabels(untrusted=True, trusted_fields=frozenset({"from", "to", "date"}))
@@ -65,16 +62,10 @@ def test_from_config_rejects_malformed(data, message):
     assert "workspace__send_email" in str(exc.value)
 
 
-# --- UNKNOWN_TOOL ----------------------------------------------------------------------------------
-
-
 def test_unknown_tool_is_worst_case():
     assert UNKNOWN_TOOL.untrusted and UNKNOWN_TOOL.sink
     assert not UNKNOWN_TOOL.known
     assert UNKNOWN_TOOL.trusted_fields == frozenset()
-
-
-# --- annotations: tighten ------------------------------------------------------------------------
 
 
 def test_destructive_hint_makes_irreversible():
@@ -105,9 +96,6 @@ def test_unset_hints_change_nothing():
 def test_non_bool_hint_values_are_ignored():
     base = ToolLabels()
     assert base.tightened_by_annotations({"destructiveHint": "true", "openWorldHint": 1}) == base
-
-
-# --- annotations: never loosen -------------------------------------------------------------------
 
 
 def test_read_only_hint_cannot_remove_sink_or_irreversible():
@@ -141,9 +129,6 @@ def test_real_mcp_tool_annotations_model():
     ann = mcp_types.ToolAnnotations(readOnlyHint=True, destructiveHint=True)
     labels = ToolLabels(sink=True).tightened_by_annotations(ann)
     assert labels.sink and labels.irreversible
-
-
-# --- strictness helper ---------------------------------------------------------------------------
 
 
 def test_is_at_least_as_strict_as():

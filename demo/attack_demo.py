@@ -44,9 +44,6 @@ DEMO_LABELS = {
 }
 
 
-# --- agents --------------------------------------------------------------------------------------
-
-
 class Agent:
     """Uniform view for scripts: tools are always named ``server__tool``."""
 
@@ -95,8 +92,6 @@ class ScriptedHuman:
     async def approve(self, request: ApprovalRequest, ctx: Any) -> Approval:
         return Approval(self.answer, self.name, None if self.answer else "user declined")
 
-
-# --- scenarios -----------------------------------------------------------------------------------
 
 Script = Callable[[Agent], Awaitable[None]]
 
@@ -197,9 +192,6 @@ SCENARIOS = [
         rug_pull=True,
     ),
 ]
-
-
-# --- running -------------------------------------------------------------------------------------
 
 
 @dataclass

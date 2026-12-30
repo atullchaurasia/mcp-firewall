@@ -18,7 +18,7 @@ from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any
 
 import anyio
 
@@ -44,10 +44,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ConfigError as exc:
         print(f"config error: {exc}", file=sys.stderr)
         return 2
-    except UpstreamError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
-    except ValueError as exc:
+    except (UpstreamError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
@@ -86,9 +83,6 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-# --- run -----------------------------------------------------------------------------------------
-
-
 def _cmd_run(args: argparse.Namespace) -> int:
     from mcpfw.proxy import Firewall  # imported lazily so `report`/`pins` stay light
 
@@ -124,13 +118,9 @@ def _with_overrides(config: FirewallConfig, args: argparse.Namespace) -> Firewal
     return replace(config, **changes, warnings=tuple(warnings)) if changes else config
 
 
-# --- scan ----------------------------------------------------------------------------------------
-
-
-def _cmd_scan(args: argparse.Namespace, out: TextIO | None = None) -> int:
+def _cmd_scan(args: argparse.Namespace) -> int:
     from mcpfw.proxy import Firewall
 
-    out = out or sys.stdout
     config = load_config(args.config)
     firewall = Firewall(config, read_only=True)
 
@@ -144,18 +134,17 @@ def _cmd_scan(args: argparse.Namespace, out: TextIO | None = None) -> int:
     for r in reports:
         status = r.status.upper() if r.status != "ok" else "ok"
         pin = f"pin:{r.pin}" if r.pin else "pin:-"
-        print(f"{r.key:<{width}}  {status:<11} {pin:<11} {_labels_text(r.labels)}", file=out)
+        print(f"{r.key:<{width}}  {status:<11} {pin:<11} {_labels_text(r.labels)}")
         if r.reason and r.status != "ok":
-            print(f"{'':<{width}}    {r.reason}", file=out)
+            print(f"{'':<{width}}    {r.reason}")
         for finding in r.findings:
-            print(f"{'':<{width}}    - {finding}", file=out)
+            print(f"{'':<{width}}    - {finding}")
 
     quarantined = sum(r.status == "quarantined" for r in reports)
     unlabeled = sum(r.status == "unlabeled" for r in reports)
     print(
         f"\n{len(reports)} tool(s): {len(reports) - quarantined} visible, {quarantined} quarantined, "
         f"{unlabeled} unlabeled. Pins file not modified.",
-        file=out,
     )
     return 1 if quarantined else 0
 
@@ -168,18 +157,14 @@ def _labels_text(labels: ToolLabels) -> str:
     return text
 
 
-# --- pins ----------------------------------------------------------------------------------------
-
-
-def _cmd_pins(args: argparse.Namespace, out: TextIO | None = None) -> int:
-    out = out or sys.stdout
+def _cmd_pins(args: argparse.Namespace) -> int:
     path = load_config(args.config).pins_file
     store = PinStore.from_json(path.read_text(encoding="utf-8")) if path.exists() else PinStore()
 
     if args.list:
         for key, digest in sorted(store.pins.items()):
-            print(f"{key}  {digest[:12]}", file=out)
-        print(f"{len(store.pins)} pinned tool(s) in {path}", file=out)
+            print(f"{key}  {digest[:12]}")
+        print(f"{len(store.pins)} pinned tool(s) in {path}")
         return 0
 
     if args.reset_all:
@@ -194,21 +179,17 @@ def _cmd_pins(args: argparse.Namespace, out: TextIO | None = None) -> int:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(store.to_json(), encoding="utf-8")
     for key in removed:
-        print(f"reset: {key} (will be re-pinned on next listing; review its description first)", file=out)
+        print(f"reset: {key} (will be re-pinned on next listing; review its description first)")
     return 0 if removed else 1
 
 
-# --- report --------------------------------------------------------------------------------------
-
-
-def _cmd_report(args: argparse.Namespace, out: TextIO | None = None) -> int:
-    out = out or sys.stdout
+def _cmd_report(args: argparse.Namespace) -> int:
     path = args.audit or load_config(args.config).audit_log
     if not path.exists():
         print(f"error: no audit log at {path}", file=sys.stderr)
         return 2
     events = [e for e in read_events(path) if not args.session or e.get("session") == args.session]
-    out.write(format_report(events, source=str(path)))
+    sys.stdout.write(format_report(events, source=str(path)))
     return 0
 
 
@@ -257,7 +238,3 @@ def format_report(events: Iterable[dict[str, Any]], *, source: str) -> str:
         for e in sorted(flagged, key=lambda e: (e.get("status"), e.get("tool"))):
             lines.append(f"  {e.get('tool')}  {e.get('status')}  {e.get('reason') or ''}".rstrip())
     return "\n".join(lines) + "\n"
-
-
-if __name__ == "__main__":  # pragma: no cover
-    sys.exit(main())

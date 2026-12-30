@@ -1,9 +1,7 @@
 """Append-only JSONL audit log.
 
-One JSON object per line. Every call decision is logged, plus tool scan / pin events. Argument
-values and tool outputs are never written: calls are logged as a SHA-256 of the canonical arguments
-and a structural preview (argument names with value types and lengths), so the log can be shared
-for debugging or the thesis without leaking private data.
+Argument values and tool outputs are never written, only a hash and the shape of the arguments, so a log can
+be shared without leaking private data.
 """
 
 from __future__ import annotations
@@ -117,8 +115,6 @@ class NullAuditLog(AuditLog):
 
 
 class Stopwatch:
-    """Tiny helper for ``latency_ms``."""
-
     def __init__(self) -> None:
         self._start = time.perf_counter()
 

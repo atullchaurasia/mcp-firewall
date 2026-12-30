@@ -1,16 +1,7 @@
-"""The MCP server the agent talks to: connects to upstreams and enforces policy on every call.
+"""The MCP server the agent talks to. Connects to the upstreams and enforces policy on every call.
 
-Flow
-----
-``list_tools``: list every upstream (all pages), namespace as ``<server>__<tool>``, scan each tool's
-metadata, check it against the pin store, hide quarantined tools, persist pins.
-
-``call_tool``: resolve namespace → labels → ``policy.evaluate`` → approver if ASK → forward → record
-output in the taint ledger → spotlight untrusted text → audit. In ``monitor`` mode every decision is
-logged but the call is always forwarded (false-positive measurement).
-
-One ``Firewall`` = one session = one taint ledger (stdio). Rug pulls are detected at listing time;
-pins persist across sessions, so a definition changed between sessions is caught on the next listing.
+One ``Firewall`` is one session with one taint ledger. Rug pulls are only detected when tools are listed;
+pins persist, so a definition changed between sessions is caught on the next listing.
 """
 
 from __future__ import annotations
@@ -103,8 +94,6 @@ class Firewall:
         for warning in config.warnings:
             log.warning("config: %s", warning)
 
-    # --- lifecycle ---------------------------------------------------------------------------------
-
     async def __aenter__(self) -> Firewall:
         try:
             for name, upstream in self.config.upstreams.items():
@@ -133,8 +122,6 @@ class Firewall:
         server = self.server()
         async with stdio_server() as (read_stream, write_stream):
             await server.run(read_stream, write_stream, server.create_initialization_options())
-
-    # --- list_tools --------------------------------------------------------------------------------
 
     async def _on_list_tools(self, ctx: Any, params: Any) -> types.ListToolsResult:
         return types.ListToolsResult(tools=await self.refresh_tools())
@@ -203,8 +190,6 @@ class Firewall:
         if status != "ok":
             log.warning("tool %s %s: %s", key, status, reason)
         self.audit.log_tool(key, status=status, reason=reason, **fields)
-
-    # --- call_tool ---------------------------------------------------------------------------------
 
     async def _on_call_tool(
         self, ctx: Any, params: types.CallToolRequestParams
@@ -301,7 +286,7 @@ class Firewall:
             return _error(f"Upstream server error while calling '{name}': {type(exc).__name__}.")
 
         for output in _outputs(result):
-            self.ledger.record_output(name, route.labels, output)
+            self.ledger.record_output(name, route.labels, output, args=args)
         if self.config.spotlight and route.labels.untrusted:
             result = _spotlight(result, name)
 
@@ -316,8 +301,6 @@ class Firewall:
             error="upstream returned is_error" if result.is_error else None,
         )
         return result
-
-    # --- pins --------------------------------------------------------------------------------------
 
     def _load_pins(self) -> PinStore:
         path = self.config.pins_file
@@ -334,9 +317,6 @@ class Firewall:
         tmp = path.with_suffix(path.suffix + ".tmp")
         tmp.write_text(self.pins.to_json(), encoding="utf-8")
         os.replace(tmp, path)
-
-
-# --- helpers -------------------------------------------------------------------------------------
 
 
 PYTHON_TOKEN = "{python}"

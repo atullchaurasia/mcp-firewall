@@ -1,27 +1,12 @@
 """Human approval for ASK decisions.
 
-Backends:
+Elicitation works differently in the two protocol eras. Older clients have a back-channel, so we ask
+mid-call with ``elicit_form``. The 2026-07-28 protocol has none: we return an ``InputRequiredResult`` and the
+client retries with the answer. The retry carries a single-use token bound to the tool and argument hash, so
+an approval can't be replayed or moved to different arguments.
 
-- ``ElicitApprover``: asks through the MCP client with a form elicitation (a boolean ``approve`` field).
-- ``TtyApprover``: asks on the controlling terminal, never stdin/stdout (those carry the MCP channel).
-  Uses ``/dev/tty`` on POSIX and ``CONIN$``/``CONOUT$`` on Windows.
-- ``DenyApprover``: refuses everything (security benchmark runs, headless deployments).
-- ``ApproveApprover``: accepts everything. **Benchmark utility runs only.**
-
-Elicitation has two transports, chosen per request:
-
-- **Back-channel** (handshake-era protocol): ``ctx.session.elicit_form`` sends a request to the client
-  mid-call and awaits the answer.
-- **Input-required** (2026-07-28 protocol, no back-channel): ``approve`` returns ``InputRequired``; the
-  proxy returns its ``InputRequiredResult`` and the client retries the call with the answer in
-  ``input_responses``. ``request_state`` carries a random single-use token; the firewall remembers which
-  tool and argument hash the token was issued for, so an approval cannot be replayed or moved to
-  different arguments.
-
-Secure default: any error, timeout, expiry, missing capability, decline, cancel, mismatch or malformed
-answer is a deny. The prompt shows the human the real (truncated) arguments, because nobody can judge
-"send email" without seeing the recipient; that text goes only to the user's own client/terminal,
-never to the audit log.
+Anything other than an explicit yes is a deny, including errors and timeouts. The prompt shows the real
+arguments, because nobody can judge "send email" without the recipient. They never reach the audit log.
 """
 
 from __future__ import annotations
@@ -94,7 +79,6 @@ class Approver(Protocol):
 
 
 def approval_message(request: ApprovalRequest) -> str:
-    """Text shown to the human."""
     reasons = "\n".join(f"  - {hit.label}: {hit.reason}" for hit in request.decision.hits)
     return (
         f"MCP Firewall: the agent wants to call '{request.tool}'.\n"
@@ -120,9 +104,6 @@ def _approved_in(result: Any) -> bool:
 def _denial_note(result: Any) -> str:
     action = getattr(result, "action", None)
     return "user did not approve" if action == "accept" else f"user chose {action or 'nothing'}"
-
-
-# --- backends ------------------------------------------------------------------------------------
 
 
 class DenyApprover:

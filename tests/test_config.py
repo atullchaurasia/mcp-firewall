@@ -21,16 +21,13 @@ def parse(data):
     return parse_config(data, base_dir=BASE, source="firewall.yaml")
 
 
-# --- valid configs -------------------------------------------------------------------------------
-
-
 def test_example_config_loads():
     config = load_config(ROOT / "firewall.example.yaml")
     assert config.mode == "enforce" and config.approver == "elicit" and config.spotlight
     assert set(config.upstreams) == {"workspace", "weather"}
 
     ws = config.upstreams["workspace"]
-    assert ws.transport == "stdio" and ws.args == ("demo/servers/workspace.py",)
+    assert ws.command and ws.url is None and ws.args == ("demo/servers/workspace.py",)
     assert ws.cwd == ROOT
     assert config.labels_for("workspace", "read_inbox").trusted_fields == {"from", "to", "date"}
     assert config.labels_for("workspace", "send_email") == ToolLabels(sink=True, irreversible=True)
@@ -55,7 +52,8 @@ def test_unlisted_tool_gets_default_labels_marked_unknown():
 
 def test_http_upstream():
     config = parse({"upstreams": {"remote": {"url": "https://mcp.example.com/mcp"}}})
-    assert config.upstreams["remote"].transport == "http" and config.upstreams["remote"].cwd is None
+    remote = config.upstreams["remote"]
+    assert remote.url == "https://mcp.example.com/mcp" and remote.command is None and remote.cwd is None
 
 
 def test_relative_cwd_resolves_against_config_dir():
@@ -74,9 +72,6 @@ def test_relative_cwd_resolves_against_config_dir():
 def test_risky_settings_produce_warnings(overrides, expected):
     warnings = parse(minimal(**overrides)).warnings
     assert any(expected in w for w in warnings), warnings
-
-
-# --- done-when: malformed configs fail with readable messages -------------------------------------
 
 
 @pytest.mark.parametrize(

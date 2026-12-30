@@ -20,8 +20,7 @@ R3 ``untrusted_irreversible`` (ASK)
 
 Rules can be disabled by id (``disabled={"R2"}``) for benchmark ablations only.
 
-Pure and synchronous (no MCP or I/O), so it is unit-testable in isolation. Reasons never contain
-private data: R1 shows only attacker-supplied domains/addresses and redacts numbers.
+Reasons never contain private data: R1 shows only attacker-supplied domains and addresses, never numbers.
 """
 
 from __future__ import annotations
@@ -93,7 +92,6 @@ def evaluate(
     quarantine_reason: str | None = None,
     disabled: Collection[str] = (),
 ) -> Decision:
-    """Run all enabled rules for a call to ``tool`` and return the most severe decision."""
     unknown = set(disabled) - set(RULE_IDS)
     if unknown:
         raise ValueError(f"unknown rule id(s) to disable: {sorted(unknown)}")

@@ -89,9 +89,6 @@ def answering(action: str, content: dict[str, Any] | None = None, seen: list | N
 APPROVE = ("accept", {"approve": True})
 
 
-# --- done-when: approve and decline through a real client, both protocol modes -------------------
-
-
 @pytest.mark.parametrize("mode", MODES)
 async def test_elicit_user_approves(mode):
     seen: list = []
@@ -146,9 +143,6 @@ async def test_back_channel_timeout_denies():
 
     text = await call_with(ElicitApprover(timeout_s=0.2), slow, mode="legacy")
     assert text == "approved=False via=elicit note=no answer within 0.2s"
-
-
-# --- input-required: approvals are single-use and bound to the call ------------------------------
 
 
 async def first_round(client: Client, args=ARGS) -> types.InputRequiredResult:
@@ -218,9 +212,6 @@ async def test_input_required_retry_without_answer_denies():
     assert result.content[0].text == "approved=False via=elicit note=no approval answer in the retry"
 
 
-# --- tty -----------------------------------------------------------------------------------------
-
-
 def fake_tty(answer: str, written: list[str]):
     class Writer(io.StringIO):
         def close(self):
@@ -244,9 +235,6 @@ async def test_tty_unavailable_denies():
 
     approval = await TtyApprover(opener=no_terminal).approve(REQUEST, ctx=None)
     assert not approval.approved and "terminal unavailable" in approval.note
-
-
-# --- trivial backends + factory ------------------------------------------------------------------
 
 
 async def test_deny_and_approve_backends():

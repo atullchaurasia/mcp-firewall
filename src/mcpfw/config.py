@@ -1,12 +1,7 @@
 """Load and validate ``firewall.yaml``.
 
-The config is a trust root (written by the operator), so it is validated strictly: unknown keys,
-wrong types and ambiguous upstreams are errors with a message naming the file and key path, because a
-silently ignored typo could disable a protection.
-
-Relative paths (``pins_file``, ``audit_log``, an upstream's ``cwd``) resolve against the config file's
-directory, since MCP clients launch the firewall from an unpredictable working directory. Upstreams
-without ``cwd`` run in the config directory too.
+Validation is strict because a silently ignored typo could disable a protection. Relative paths resolve
+against the config file's directory, since MCP clients launch us from an unpredictable working directory.
 """
 
 from __future__ import annotations
@@ -69,10 +64,6 @@ class UpstreamConfig:
     url: str | None = None
     tools: Mapping[str, ToolLabels] = field(default_factory=dict)
 
-    @property
-    def transport(self) -> str:
-        return "stdio" if self.command else "http"
-
 
 @dataclass(frozen=True)
 class FirewallConfig:
@@ -132,7 +123,7 @@ def parse_config(data: Any, *, base_dir: Path, source: str = "<config>") -> Fire
 
     default_labels = UNKNOWN_TOOL
     if "default_labels" in data:
-        default_labels = _replace_known(err.labels("default_labels", data["default_labels"]))
+        default_labels = replace(err.labels("default_labels", data["default_labels"]), known=False)
         if not default_labels.is_at_least_as_strict_as(UNKNOWN_TOOL):
             warnings.append(
                 "default_labels is looser than the worst-case default (untrusted + sink); "
@@ -254,10 +245,6 @@ class _Errors:
 def _resolve(base_dir: Path, value: str) -> Path:
     path = Path(value).expanduser()
     return path if path.is_absolute() else base_dir / path
-
-
-def _replace_known(labels: ToolLabels) -> ToolLabels:
-    return replace(labels, known=False)
 
 
 def _type(value: Any) -> str:

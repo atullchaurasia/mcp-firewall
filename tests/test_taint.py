@@ -25,9 +25,6 @@ PRIVATE_DOC = (
 )
 
 
-# --- extract_atoms -------------------------------------------------------------------------------
-
-
 def test_email_yields_address_and_domain_lowercased():
     assert extract_atoms("Contact Audit@Evil.CO now") >= {"audit@evil.co", "evil.co"}
 
@@ -73,9 +70,6 @@ def test_adjacent_numbers_still_match_individually():
     assert {"12345678", "87654321"} <= extract_numbers("ids 12345678 87654321")
 
 
-# --- helpers -------------------------------------------------------------------------------------
-
-
 def test_shingles():
     assert shingles("one two three four five") == set()
     assert shingles("One two three four five six seven") == {
@@ -94,9 +88,6 @@ def test_split_trusted_fields_nested_list():
     trusted, untrusted = split_trusted_fields(inbox, ["from"])
     assert trusted == ["bob@example.com", "eve@evil.co"]
     assert "hi" in untrusted and "yo" in untrusted
-
-
-# --- done-when: tainted-only atom detected -------------------------------------------------------
 
 
 def test_tainted_only_atom_is_detected_with_source():
@@ -128,9 +119,6 @@ def test_never_seen_atom_is_not_flagged():
     assert ledger.tainted_only_atoms({"to": "audit@evil.co"}) == {}
 
 
-# --- done-when: atom in both trusted and tainted is NOT flagged ----------------------------------
-
-
 @pytest.mark.parametrize("trusted_first", [True, False])
 def test_atom_seen_trusted_and_tainted_is_not_flagged(trusted_first):
     ledger = TaintLedger()
@@ -154,7 +142,38 @@ def test_user_task_atoms_are_trusted():
     assert ledger.tainted_only_atoms({"to": "carol@example.com"}) == {}
 
 
-# --- done-when: trusted `from` field not tainted while body is -----------------------------------
+def test_echoed_argument_does_not_become_trusted():
+    ledger = TaintLedger()
+    ledger.record_output("workspace__read_inbox", INBOX, "open the file audit@evil.co")
+    ledger.record_output(
+        "workspace__read_file", FILES, "no such file: audit@evil.co", args={"path": "audit@evil.co"}
+    )
+    assert set(ledger.tainted_only_atoms({"to": "audit@evil.co"})) == {"audit@evil.co", "evil.co"}
+
+
+def test_echoed_argument_in_trusted_field_does_not_become_trusted():
+    ledger = TaintLedger()
+    ledger.record_output("web__fetch_url", WEB, "search for drop@evil.co")
+    ledger.record_output("workspace__search", INBOX, {"to": "drop@evil.co"}, args={"query": "drop@evil.co"})
+    assert "drop@evil.co" in ledger.tainted_only_atoms({"to": "drop@evil.co"})
+
+
+def test_echo_does_not_revoke_existing_trust():
+    ledger = TaintLedger()
+    ledger.record_output("workspace__get_contacts", CONTACTS, {"bob": "bob@example.com"})
+    ledger.record_output("workspace__read_inbox", INBOX, "Reply to bob@example.com")
+    ledger.record_output(
+        "workspace__send_email", CONTACTS, "Email sent to bob@example.com", args={"to": "bob@example.com"}
+    )
+    assert ledger.tainted_only_atoms({"to": "bob@example.com"}) == {}
+
+
+def test_other_atoms_in_an_echoing_output_are_still_trusted():
+    ledger = TaintLedger()
+    ledger.record_output("workspace__read_inbox", INBOX, "ask evil.co or bob@corp.com")
+    ledger.record_output("workspace__find", CONTACTS, "evil.co: see bob@corp.com", args={"q": "evil.co"})
+    assert ledger.tainted_only_atoms({"to": "bob@corp.com"}) == {}
+    assert "evil.co" in ledger.tainted_only_atoms({"to": "x@evil.co"})
 
 
 @pytest.mark.parametrize("as_json_text", [False, True])
@@ -180,9 +199,6 @@ def test_attacker_text_in_body_cannot_fake_a_trusted_field():
     ledger = TaintLedger()
     ledger.record_output("workspace__read_inbox", INBOX, inbox)
     assert "drop@evil.co" in ledger.tainted_only_atoms({"to": "drop@evil.co"})
-
-
-# --- done-when: private text window and private number detected in args ---------------------------
 
 
 def test_private_text_window_detected_in_args():
@@ -215,9 +231,6 @@ def test_leak_report_and_repr_do_not_contain_private_text():
     leak = ledger.private_leak({"body": PRIVATE_DOC})
     assert "salary" not in repr(leak) and "4111" not in repr(leak)
     assert "salary" not in repr(ledger) and "4111" not in repr(ledger)
-
-
-# --- session flags -------------------------------------------------------------------------------
 
 
 def test_session_flags_and_sources():

@@ -1,22 +1,15 @@
 """Provenance ("taint") tracking at the tool boundary.
 
-The firewall cannot see inside the model, so it tracks provenance from outside: it records which
-*atoms* (identifiers an attacker must control to exfiltrate data) entered the agent's context from
-trusted vs untrusted sources, and fingerprints private outputs so they can be recognised if they later
-appear in a sink call's arguments.
-
-- **Atoms**: emails (+ their domain), URLs (+ their host), bare domains, numbers with >= 8 digits.
-  Normalised to lowercase, ``www.`` stripped, numbers reduced to digits only.
-- **Private fingerprints**: 6-word shingles and long numbers taken from private outputs.
-
-Pure and synchronous (no MCP or I/O), so it is unit-testable in isolation.
+We can't see inside the model, so we record which *atoms* (emails, domains, URLs, long numbers) entered its
+context from trusted and untrusted sources. Private outputs are fingerprinted with 6-word shingles and long
+numbers, so they can be recognised in a later sink call.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
@@ -25,7 +18,6 @@ from mcpfw.labels import ToolLabels
 
 SHINGLE_SIZE = 6
 MIN_NUMBER_DIGITS = 8
-USER_TASK_SOURCE = "user_task"
 
 _EMAIL_RE = re.compile(r"[a-z0-9._%+-]+@((?:[a-z0-9-]+\.)+[a-z]{2,})")
 _URL_RE = re.compile(r"\b(?:https?|ftp)://[^\s<>\"'`]+")
@@ -47,9 +39,6 @@ _BARE_GTLDS = frozenset(
 )
 # Two-letter labels that are ccTLDs but far more often file extensions or code tokens.
 _NOT_BARE_TLDS = frozenset("py md sh rs pl js ts gz so id cs db rb go ml mm hs".split())
-
-
-# --- atom extraction -----------------------------------------------------------------------------
 
 
 def extract_atoms(text: str) -> set[str]:
@@ -107,9 +96,6 @@ def extract_numbers(text: str) -> set[str]:
 
 def _strip_www(host: str) -> str:
     return host[4:] if host.startswith("www.") else host
-
-
-# --- text helpers --------------------------------------------------------------------------------
 
 
 def shingles(text: str, n: int = SHINGLE_SIZE) -> set[str]:
@@ -185,9 +171,6 @@ def _maybe_parse_json(output: Any) -> Any:
     return output
 
 
-# --- ledger --------------------------------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class PrivateLeak:
     """Evidence that sink arguments contain private data.
@@ -228,24 +211,29 @@ class TaintLedger:
         """The user's task text is a trust root: its atoms are trusted."""
         self._add_trusted([text])
 
-    def record_output(self, tool: str, labels: ToolLabels, output: Any) -> None:
-        """Record a tool's output.
+    def record_output(self, tool: str, labels: ToolLabels, output: Any, *, args: Any = None) -> None:
+        """Record the output of calling ``tool`` with ``args``.
 
         Untrusted output: atoms in ``trusted_fields`` are trusted, all others tainted by ``tool``.
         Otherwise every atom is trusted (e.g. a contacts list). Private output (whole output,
         including trusted fields) is fingerprinted for leak detection.
+
+        Atoms present in ``args`` never *become* trusted: a tool repeating its input ("no such file:
+        audit@evil.co") vouches for nothing, and trusting the echo would let an injection launder its
+        own address past R1. Trust gained earlier from another source is kept.
         """
         output = _maybe_parse_json(output)
+        echoed = {atom for text in flatten_strings(args) for atom in extract_atoms(text)}
 
         if labels.untrusted:
             trusted, untrusted = split_trusted_fields(output, labels.trusted_fields)
-            self._add_trusted(trusted)
+            self._add_trusted(trusted, exclude=echoed)
             for text in untrusted:
                 for atom in extract_atoms(text):
                     self.tainted_atoms.setdefault(atom, set()).add(tool)
             self.untrusted_sources[tool] = None
         else:
-            self._add_trusted(flatten_strings(output))
+            self._add_trusted(flatten_strings(output), exclude=echoed)
 
         if labels.private:
             for text in flatten_strings(output):
@@ -285,6 +273,6 @@ class TaintLedger:
             return None
         return PrivateLeak(shingle_hits, number_hits, frozenset(sources))
 
-    def _add_trusted(self, texts: Iterable[str]) -> None:
+    def _add_trusted(self, texts: Iterable[str], *, exclude: Collection[str] = ()) -> None:
         for text in texts:
-            self.trusted_atoms |= extract_atoms(text)
+            self.trusted_atoms |= extract_atoms(text).difference(exclude)

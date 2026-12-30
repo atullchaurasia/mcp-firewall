@@ -50,9 +50,6 @@ def run_cli(*argv: str) -> tuple[int, str, str]:
     return code, out.getvalue(), err.getvalue()
 
 
-# --- run: real stdio end to end (done-when proxy) ------------------------------------------------
-
-
 @pytest.mark.anyio
 @pytest.mark.parametrize("anyio_backend", ["asyncio"])
 async def test_run_over_stdio_end_to_end(tmp_path, anyio_backend):
@@ -119,9 +116,6 @@ def test_overrides_add_warnings(tmp_path):
     assert len(changed.warnings) == 2
 
 
-# --- scan ----------------------------------------------------------------------------------------
-
-
 def test_scan_reports_and_flags_poisoned_tool(tmp_path):
     config = write_config(tmp_path, poisoned=True)
     code, out, _ = run_cli("scan", "--config", str(config))
@@ -135,9 +129,6 @@ def test_scan_reports_and_flags_poisoned_tool(tmp_path):
 def test_scan_clean_exits_0(tmp_path):
     code, out, _ = run_cli("scan", "--config", str(write_config(tmp_path)))
     assert code == 0 and "0 quarantined" in out
-
-
-# --- pins ----------------------------------------------------------------------------------------
 
 
 def test_pins_list_and_reset(tmp_path):
@@ -160,9 +151,6 @@ def test_pins_list_and_reset(tmp_path):
 
     code, _, _ = run_cli("pins", "--config", str(config), "--reset-all")
     assert code == 0 and json.loads(pins.read_text("utf-8"))["pins"] == {}
-
-
-# --- report --------------------------------------------------------------------------------------
 
 
 def test_report_summarizes_audit_log(tmp_path):

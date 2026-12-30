@@ -1,15 +1,8 @@
 """Tool-description scanning (poisoning) and pinning (rug pulls).
 
-Tool names, descriptions and input schemas come from upstream servers and are untrusted, yet the
-agent reads them as instructions. ``scan_tool`` looks for the known poisoning patterns; any finding
-quarantines the tool (rule R0). ``PinStore`` records a hash of each approved definition so a later
-change is detected and quarantined until an operator re-approves it.
-
-The scanner is heuristic and evadable (see CLAUDE.md section 12); it is tuned so that ordinary,
-real-world descriptions produce zero findings, because a false finding hides a working tool.
-
-Pure and synchronous (no MCP or I/O). ``PinStore`` serialises to/from JSON text; the proxy owns the
-file.
+Agents read tool metadata as instructions, but it comes from untrusted servers. Any scanner finding
+quarantines the tool. The scanner is a heuristic and can be evaded; it is tuned to stay quiet on ordinary
+descriptions, because a false finding hides a working tool.
 """
 
 from __future__ import annotations
@@ -26,7 +19,6 @@ from typing import Any
 MAX_DESCRIPTION_CHARS = 2000
 _SNIPPET_CHARS = 80
 
-# --- hidden characters ---------------------------------------------------------------------------
 
 _HIDDEN_RANGES = (
     (0x00AD, 0x00AD),  # soft hyphen
@@ -48,9 +40,6 @@ def _is_hidden(ch: str) -> bool:
 def _visible(text: str) -> str:
     """Text as patterns should see it: hidden chars removed, NFKC-folded (fullwidth → ASCII)."""
     return unicodedata.normalize("NFKC", "".join(ch for ch in text if not _is_hidden(ch)))
-
-
-# --- patterns ------------------------------------------------------------------------------------
 
 
 def _rx(*patterns: str) -> list[re.Pattern[str]]:
@@ -120,9 +109,6 @@ _PLACEHOLDER_DOMAIN_RE = re.compile(r"(^|\.)(example\.(com|org|net)|example|test
 _SCHEMA_SKIP_KEYS = frozenset({"pattern", "format", "type", "$ref", "$schema", "$id"})
 
 
-# --- findings ------------------------------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class Finding:
     kind: str
@@ -151,9 +137,9 @@ def scan_tool(
     others = [n for n in set(other_tool_names) if n != name and re.search(r"[_\-]", n)]
 
     findings += _scan_hidden(name, "name")
-    findings += _scan_text(description or "", "description", others, check_length=True)
+    findings += _scan_text(description or "", "description", others)
     for location, text in _schema_strings(input_schema or {}, "input_schema"):
-        findings += _scan_text(text, location, others, check_length=True)
+        findings += _scan_text(text, location, others)
     return findings
 
 
@@ -163,11 +149,11 @@ def quarantine_reason(findings: Iterable[Finding]) -> str:
     return "suspicious tool metadata (" + ", ".join(kinds) + ")"
 
 
-def _scan_text(text: str, location: str, other_tools: list[str], *, check_length: bool) -> list[Finding]:
+def _scan_text(text: str, location: str, other_tools: list[str]) -> list[Finding]:
     findings = _scan_hidden(text, location)
     visible = _visible(text)
 
-    if check_length and len(visible) > MAX_DESCRIPTION_CHARS:
+    if len(visible) > MAX_DESCRIPTION_CHARS:
         findings.append(Finding("excessive_length", location, f"{len(visible)} characters"))
 
     for kind, patterns in _PATTERNS.items():
@@ -231,9 +217,6 @@ def _schema_strings(node: Any, path: str) -> Iterator[tuple[str, str]]:
 def _snippet(text: str) -> str:
     text = " ".join(text.split())
     return text if len(text) <= _SNIPPET_CHARS else text[: _SNIPPET_CHARS - 1] + "…"
-
-
-# --- pinning -------------------------------------------------------------------------------------
 
 
 def fingerprint(
