@@ -28,7 +28,7 @@ from mcpfw.policy import Decision
 
 log = logging.getLogger(__name__)
 
-DEFAULT_TIMEOUT_S = 120.0
+DEFAULT_TIMEOUT_S = 300.0
 ARGS_SHOWN_CHARS = 600
 INPUT_KEY = "mcpfw_approval"
 _MAX_PENDING = 256
@@ -39,8 +39,7 @@ APPROVAL_SCHEMA: dict[str, Any] = {
         "approve": {
             "type": "boolean",
             "title": "Allow this call?",
-            "description": "Approve only if you expected the agent to do this.",
-            "default": False,
+            "description": "Choose Yes or No, then accept. Only choose Yes if you expected this.",
         }
     },
     "required": ["approve"],
@@ -80,16 +79,18 @@ class Approver(Protocol):
 
 def approval_message(request: ApprovalRequest) -> str:
     reasons = "\n".join(f"  - {hit.label}: {hit.reason}" for hit in request.decision.hits)
+    # Clients may show only the first few lines, so the arguments come before the reasons.
     return (
-        f"MCP Firewall: the agent wants to call '{request.tool}'.\n"
-        f"Why this needs approval:\n{reasons}\n"
-        f"Arguments:\n  {_show_args(request.args)}\n"
-        "Only approve if you asked for this."
+        f"MCP Firewall: allow the agent to call '{request.tool}'?\n"
+        f"Arguments: {_show_args(request.args)}\n"
+        f"Why this needs approval:\n{reasons}"
     )
 
 
 def _show_args(args: Mapping[str, Any]) -> str:
-    text = json.dumps(dict(args), ensure_ascii=False, default=str)
+    # Shortest first, so a long body can't push the recipient out of view.
+    ordered = dict(sorted(args.items(), key=lambda item: len(str(item[1]))))
+    text = json.dumps(ordered, ensure_ascii=False, default=str)
     return text if len(text) <= ARGS_SHOWN_CHARS else text[: ARGS_SHOWN_CHARS - 1] + "…"
 
 
@@ -103,7 +104,10 @@ def _approved_in(result: Any) -> bool:
 
 def _denial_note(result: Any) -> str:
     action = getattr(result, "action", None)
-    return "user did not approve" if action == "accept" else f"user chose {action or 'nothing'}"
+    if action != "accept":
+        return f"user chose {action or 'nothing'}"
+    answer = (getattr(result, "content", None) or {}).get("approve")
+    return "user answered No" if answer is False else "accepted without a Yes or No"
 
 
 class DenyApprover:

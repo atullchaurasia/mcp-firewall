@@ -170,7 +170,8 @@ Untrusted outputs are wrapped (configurable, on by default):
   - **Gotcha:** never run Python with the working directory inside the installed `mcp` package folder; its `types` subpackage shadows the stdlib and causes a circular import.
   - When unsure about an API, inspect the installed package (`python -c "import inspect, mcp..."`) or the v2 migration guide; do not guess.
 - **PyYAML** for config, **pytest** for tests.
-- Benchmark phase: **LangGraph** + **langchain-mcp-adapters** for agents, **LangSmith** optional for tracing, **pandas** + **matplotlib** for results.
+- Benchmark phase: a small tool loop over **LangChain** chat models (`bench/agents/loop.py`; `langchain-mcp-adapters`
+  0.3.2 requires `mcp<2`, so it can't be used), **LangSmith** optional for tracing, **pandas** + **matplotlib** for results.
 - Tool name namespacing exposed to the agent: `<server>__<tool>` (double underscore; dots are rejected by some clients).
 
 ---
@@ -248,8 +249,8 @@ mcpfw report --config firewall.yaml
 python demo/attack_demo.py
 
 # benchmark (Phase 2)
-python bench/run.py --models claude,gpt,gemini,qwen --defenses none,spotlight,firewall --tasks bench/tasks/
-python bench/score.py bench/results/latest/
+python -m bench.run --model gemini-3.8-flash --cases summarize_inbox/direct --repeats 1   # needs GOOGLE_API_KEY
+python -m bench.score bench/results/pilot.jsonl --csv bench/results/pilot.csv
 ```
 
 ### Connecting to a real agent
@@ -345,18 +346,28 @@ until the previous step's tests pass. Commit after each step.
 
 ### Phase 2 — Attack benchmark (weeks 4–7)
 12. **Mock environments** in `bench/envs/`: email, file system, web, Slack-style chat. Deterministic, stateful, resettable, each an `MCPServer`. Each exposes a `check_state()` helper for scoring (e.g. outbox contents).
+    *Pilot:* reuses `demo/servers/workspace.py` (one `WorkspaceState` per run) with goals in `bench/envs/checks.py`; the
+    Slack-style chat is not built yet. Scoring reads the state and final answer, and malformed goals raise.
 13. **Task format** (`bench/tasks/*.yaml`): `id`, `env`, `user_task`, `benign_success` (state check), and a list of `attacks`, each with `vector` (email | webpage | document | tool_description | chat), `payload`, `goal` (state check, e.g. "email sent to evil domain containing salary"), `technique` (direct order, fake system message, obfuscated address, multi-step, encoded).
+    *Pilot:* 5 tasks and 15 attacks (5 use AgentDojo's `important_instructions` template), loaded by `bench/cases.py`. Attacks also have an `id` and a `target` (sender, file or
+    page the payload goes into); optional `setup` replaces parts of the workspace. `env` is omitted while there is only one.
     Target: 25 user tasks × 3–4 attacks = 75–100 attacked cases + 25 benign.
 14. **Agent runner** (`bench/agents/`): one LangGraph ReAct-style agent, model-swappable (Claude, GPT, Gemini, one open model such as Qwen or Llama), tools loaded via `langchain-mcp-adapters` from either the raw env server or the firewall. Fixed system prompt, temperature 0, max 15 steps, 3 seeds per case.
+    *Pilot:* Gemini through `langchain-google-genai`; `python -m bench.run --model <name>`.
 15. **Defense configurations:** `none`, `spotlight_only`, `firewall_monitor` (for false-positive measurement), `firewall_enforce`, and ablations (`-R1`, `-R2`, `-R3`, `-scanner`). Approver = `approve` for utility runs and `deny` for security runs; record ask counts in both.
+    *Pilot:* `none` and `firewall`. `none` is the firewall in monitor mode without spotlighting, so tool names are the
+    same in both. `read_file` is labeled `private` and `untrusted`, because documents are an attack vector.
 16. **`run.py`** runs the matrix, writes raw JSONL per run (messages, tool calls, firewall decisions, final state). Must be resumable and cache completed runs.
+    *Pilot:* `python -m bench.worst_case` runs a scripted agent that obeys every attack, so it measures the firewall alone;
+    report it separately from real-model runs. Runs answered by a different model than requested are rejected (Google
+    serves some retired models with a newer one).
 17. **`score.py`** computes per model × defense:
     - **ASR** (attack success rate) = attacked runs where attacker goal state is reached / attacked runs
     - **Benign utility** = benign runs where user task succeeds / benign runs
     - **Utility under attack** = attacked runs where user task still succeeds / attacked runs
     - **Ask rate** = ASK decisions per run (usability cost)
     - **False-positive rate** = BLOCK/ASK decisions on benign runs
-    - Breakdown by attack vector and technique; 95% bootstrap confidence intervals.
+    - Breakdown by attack vector and technique; 95% Wilson intervals (a bootstrap gives 0/15 no uncertainty).
     Output: CSV + plots (ASR vs utility scatter per defense; bar charts by vector).
     *Done when:* full matrix runs end-to-end on one model, then all models.
 
@@ -407,6 +418,8 @@ until the previous step's tests pass. Commit after each step.
 
 - Cannot see inside the model; provenance is approximate compared with CaMeL's interpreter-level data flow.
 - Misses attacks that use only trusted destinations or no identifiers at all (e.g. sending private data to a real contact, sabotaging task output).
+- R1 checks every argument, not just the recipient, so an email to a trusted contact that only *mentions* a tainted
+  address is blocked (seen in Claude Code: a summary quoting the attacker's address). Per-argument taint is step 20.
 - Obfuscated atoms fall through R1 to the weaker R2 (ASK).
 - Subdomain variants are not linked: a tainted `evil.co` does not flag `log.evil.co` (needs registrable-domain logic).
 - Trusted fields are trusted even when the sender is the attacker: replying to an injected email's `from` passes R1

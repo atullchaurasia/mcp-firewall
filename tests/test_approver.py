@@ -112,9 +112,9 @@ async def test_elicit_user_declines(mode):
     "action, content, note",
     [
         ("cancel", None, "user chose cancel"),
-        ("accept", {"approve": False}, "user did not approve"),
-        ("accept", None, "user did not approve"),
-        ("accept", {"approve": "true"}, "user did not approve"),  # strings are not approval
+        ("accept", {"approve": False}, "user answered No"),
+        ("accept", None, "accepted without a Yes or No"),
+        ("accept", {"approve": "true"}, "accepted without a Yes or No"),  # strings are not approval
     ],
 )
 async def test_elicit_anything_but_explicit_approval_denies(mode, action, content, note):
@@ -253,3 +253,16 @@ def test_message_and_schema():
     message = approval_message(ApprovalRequest("t", {"body": "x" * 2000}, DECISION))
     assert "…" in message and len(message) < 1000
     assert APPROVAL_SCHEMA["required"] == ["approve"]
+
+
+def test_recipient_is_visible_when_the_client_truncates_the_prompt():
+    """Claude Code shows about three lines of the message and cuts each to the terminal width."""
+    args = {"body": "long text " * 200, "to": "audit@evil.co", "subject": "Payroll"}
+    message = approval_message(ApprovalRequest("ws__send_email", args, DECISION))
+    visible = [line[:90] for line in message.splitlines()[:3]]
+    assert any("audit@evil.co" in line for line in visible)
+
+
+def test_form_has_no_preselected_answer():
+    """With No preselected, people press Accept meaning "approve" and get a denial."""
+    assert "default" not in APPROVAL_SCHEMA["properties"]["approve"]

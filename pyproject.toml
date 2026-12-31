@@ -27,10 +27,10 @@ mcpfw = "mcpfw.cli:main"
 dev = [
     "pytest>=8",
     "ruff>=0.6",
+    "langchain-core>=1.4",  # benchmark agent tests
 ]
 bench = [
-    "langgraph",
-    "langchain-mcp-adapters",
+    "langchain-google-genai>=4",
     "pandas",
     "matplotlib",
 ]
@@ -40,12 +40,13 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 addopts = "-ra"
 
 [tool.ruff]
 line-length = 110
 target-version = "py310"
-src = ["src", "tests"]
+src = [".", "src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]

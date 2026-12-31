@@ -111,6 +111,8 @@ The audit log stores argument hashes and shapes, never argument values.
 
 - It sees tool calls, not the model's reasoning, so provenance tracking is approximate.
 - It can miss attacks that use only trusted destinations, such as sending private data to a real contact.
+- R1 checks every argument, so an email that only mentions an attacker's address is blocked too, even when it is
+  going to a trusted contact.
 - Obfuscated addresses ("audit at evil dot co") are not blocked by R1; at best they trigger an approval prompt.
 - The description scanner is pattern-based and can be evaded.
 - It does not defend against jailbreaks typed by the user, or a compromised host or config.
