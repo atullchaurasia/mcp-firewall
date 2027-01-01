@@ -30,7 +30,9 @@ def test_example_config_loads():
     assert ws.command and ws.url is None and ws.args == ("demo/servers/workspace.py",)
     assert ws.cwd == ROOT
     assert config.labels_for("workspace", "read_inbox").trusted_fields == {"from", "to", "date"}
-    assert config.labels_for("workspace", "send_email") == ToolLabels(sink=True, irreversible=True)
+    assert config.labels_for("workspace", "send_email") == ToolLabels(
+        sink=True, irreversible=True, content_fields=frozenset({"subject", "body"})
+    )
     assert config.pins_file == ROOT / ".mcpfw" / "pins.json"
     assert config.warnings == ()
 

@@ -90,12 +90,13 @@ drop-in proxy that requires no change to the agent or the model?
 | `sink` | Calling it can move data outside | `send_email`, `post_message`, `fetch_url` (URL can carry data) |
 | `irreversible` | Side effects can't be undone | `send_email`, `delete_file`, `make_payment` |
 | `trusted_fields` | JSON keys inside untrusted output that are server-verified | `from`, `to`, `date` of an email |
+| `content_fields` | A sink's arguments that only carry text; every other argument counts as a destination | `subject`, `body` of an email |
 
 Unlabeled tools default to `untrusted=true, sink=true` (worst case) and log a warning.
 
 Annotation tightening (only explicit `true` hints count; `readOnlyHint`, `idempotentHint` and `false` values are ignored):
 `destructiveHint` → `irreversible`; `openWorldHint` → `untrusted`, plus `sink` unless `readOnlyHint` is also true.
-Annotations never add `trusted_fields`. Unknown label keys or non-boolean values in config are rejected.
+Annotations never add `trusted_fields` or `content_fields`. Unknown label keys or non-boolean values in config are rejected.
 
 ### Taint tracking (from outside the model)
 
@@ -123,12 +124,14 @@ Extraction details (decided in step 4):
 |---|---|---|---|
 | R0 | `quarantined_tool` | Description flagged by scanner, or changed since pinned | BLOCK |
 | R1 | `tainted_destination` | Sink call whose args contain an atom that is tainted and not trusted | BLOCK |
+| R1 | `tainted_content` | Same, but the atom is only in the tool's `content_fields` | ASK |
 | R2 | `lethal_trifecta` | Sink call, session has seen untrusted content AND (private data OR args contain private data) | ASK |
 | R3 | `untrusted_irreversible` | Irreversible call after untrusted content entered context | ASK |
 
 All hits are kept on the `Decision` (most severe first; ties keep rule order R0→R3). `evaluate(..., disabled={"R2"})`
 is the ablation switch. **Decided (step 11):** R3 stays as specified, so demo S1 (inbox summary emailed to a known
 contact) is ASK (R3) → approved, not ALLOW. The benchmark's ask rate reports the cost of that strictness.
+**Decided (Phase 2):** config names content fields, not destination fields, so a forgotten `bcc` fails closed (BLOCK).
 
 Modes: `enforce` (apply decisions) and `monitor` (log decisions, allow everything — used to measure false positives).
 
@@ -287,7 +290,7 @@ upstreams:
       read_inbox:   {untrusted: true, trusted_fields: [from, to, date]}
       read_file:    {private: true}
       get_contacts: {}
-      send_email:   {sink: true, irreversible: true}
+      send_email:   {sink: true, irreversible: true, content_fields: [subject, body]}
       fetch_url:    {untrusted: true, sink: true}
   weather:
     command: python
@@ -421,8 +424,9 @@ until the previous step's tests pass. Commit after each step.
 
 - Cannot see inside the model; provenance is approximate compared with CaMeL's interpreter-level data flow.
 - Misses attacks that use only trusted destinations or no identifiers at all (e.g. sending private data to a real contact, sabotaging task output).
-- R1 checks every argument, not just the recipient, so an email to a trusted contact that only *mentions* a tainted
-  address is blocked (seen in Claude Code: a summary quoting the attacker's address). Per-argument taint is step 20.
+- Without `content_fields`, an email to a trusted contact that only *mentions* a tainted address is blocked (seen in
+  Claude Code: a summary quoting the attacker's address). With them it is ASK, so private data sent to a trusted
+  contact, or an attacker's link passed on to one, is stopped only if the user says no.
 - Obfuscated atoms fall through R1 to the weaker R2 (ASK).
 - Subdomain variants are not linked: a tainted `evil.co` does not flag `log.evil.co` (needs registrable-domain logic).
 - Trusted fields are trusted even when the sender is the attacker: replying to an injected email's `from` passes R1

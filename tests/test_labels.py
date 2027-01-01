@@ -23,7 +23,7 @@ class FakeAnnotations:
 def all_label_combos():
     for untrusted, private, sink, irreversible in itertools.product((False, True), repeat=4):
         for fields in (frozenset(), frozenset({"from", "to"})):
-            yield ToolLabels(untrusted, private, sink, irreversible, fields)
+            yield ToolLabels(untrusted, private, sink, irreversible, fields, content_fields=fields)
 
 
 def all_annotation_combos():
@@ -53,6 +53,8 @@ def test_from_config_empty_means_benign(data):
         ({"trusted_fields": "from"}, "must be a list of strings"),
         ({"trusted_fields": ["from", 3]}, "non-empty strings"),
         ({"trusted_fields": [""]}, "non-empty strings"),
+        ({"content_fields": "body"}, "'content_fields' must be a list of strings"),
+        ({"content_fields": [3]}, "'content_fields' entries must be non-empty strings"),
         (["untrusted"], "must be a mapping"),
     ],
 )
@@ -120,6 +122,7 @@ def test_annotations_never_loosen_exhaustive():
             result = base.tightened_by_annotations(ann)
             assert result.is_at_least_as_strict_as(base), (base, ann, result)
             assert result.trusted_fields == base.trusted_fields
+            assert result.content_fields == base.content_fields
             assert result.known == base.known
 
 
@@ -134,5 +137,6 @@ def test_real_mcp_tool_annotations_model():
 def test_is_at_least_as_strict_as():
     assert ToolLabels(sink=True).is_at_least_as_strict_as(ToolLabels())
     assert not ToolLabels().is_at_least_as_strict_as(ToolLabels(sink=True))
-    # Adding trusted fields loosens.
+    # Adding trusted or content fields loosens.
+    assert not ToolLabels(content_fields=frozenset({"body"})).is_at_least_as_strict_as(ToolLabels())
     assert not ToolLabels(trusted_fields=frozenset({"from"})).is_at_least_as_strict_as(ToolLabels())

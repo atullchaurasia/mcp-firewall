@@ -36,7 +36,9 @@ upstreams:
       # {} = benign: trusted output, no side effects
       get_contacts: {}
       # sink: can move data out; irreversible: cannot be undone
-      send_email:   {sink: true, irreversible: true}
+      # content_fields: text-only arguments; a suspicious address there asks the user instead of blocking.
+      # Never list an argument that can choose where data goes (to, cc, bcc, url).
+      send_email:   {sink: true, irreversible: true, content_fields: [subject, body]}
       fetch_url:    {untrusted: true, sink: true}
 
   # No tools listed: every tool gets default_labels, and its description is scanned and pinned.

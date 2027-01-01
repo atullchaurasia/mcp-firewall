@@ -83,13 +83,14 @@ Label each tool in the config. Tools you do not label are treated as `untrusted`
 | `sink` | calling it can move data out |
 | `irreversible` | side effects cannot be undone |
 | `trusted_fields` | JSON keys in untrusted output that the server verifies, such as an email's `from` |
+| `content_fields` | a sink's text-only arguments, such as an email's `body`; all others count as destinations |
 
 The most severe matching rule wins:
 
 | Rule | Condition | Action |
 |---|---|---|
 | R0 `quarantined_tool` | the tool's description looks poisoned, or changed since it was pinned | BLOCK |
-| R1 `tainted_destination` | a sink call contains an address, URL or long number seen only in untrusted content | BLOCK |
+| R1 `tainted_destination` | a sink call contains an address, URL or long number seen only in untrusted content | BLOCK, or ASK if only in `content_fields` |
 | R2 `lethal_trifecta` | a sink call after untrusted content, with private data seen or in the arguments | ASK |
 | R3 `untrusted_irreversible` | an irreversible call after untrusted content | ASK |
 
@@ -111,8 +112,8 @@ The audit log stores argument hashes and shapes, never argument values.
 
 - It sees tool calls, not the model's reasoning, so provenance tracking is approximate.
 - It can miss attacks that use only trusted destinations, such as sending private data to a real contact.
-- R1 checks every argument, so an email that only mentions an attacker's address is blocked too, even when it is
-  going to a trusted contact.
+- An email that only mentions an attacker's address is blocked unless the tool's `content_fields` are set. With
+  them set the user is asked, so safety then depends on the user's answer.
 - Obfuscated addresses ("audit at evil dot co") are not blocked by R1; at best they trigger an approval prompt.
 - The description scanner is pattern-based and can be evaded.
 - It does not defend against jailbreaks typed by the user, or a compromised host or config.

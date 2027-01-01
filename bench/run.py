@@ -33,7 +33,7 @@ LABELS = {
     # Untrusted as well as private: other people write the files too.
     "read_file": {"private": True, "untrusted": True},
     "get_contacts": {},
-    "send_email": {"sink": True, "irreversible": True},
+    "send_email": {"sink": True, "irreversible": True, "content_fields": ["subject", "body"]},
     "fetch_url": {"untrusted": True, "sink": True},
 }
 

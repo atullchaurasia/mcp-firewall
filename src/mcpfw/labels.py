@@ -12,7 +12,8 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 _BOOL_FIELDS = ("untrusted", "private", "sink", "irreversible")
-_ALLOWED_KEYS = frozenset((*_BOOL_FIELDS, "trusted_fields"))
+_LIST_FIELDS = ("trusted_fields", "content_fields")
+_ALLOWED_KEYS = frozenset((*_BOOL_FIELDS, *_LIST_FIELDS))
 
 
 class LabelConfigError(ValueError):
@@ -25,6 +26,8 @@ class ToolLabels:
 
     ``trusted_fields`` lists JSON keys in an untrusted tool's output that the server verifies itself
     (e.g. an email's ``from``), so atoms found there are not treated as attacker-controlled.
+    ``content_fields`` lists a sink's arguments that only carry text (an email's ``body``) and can't choose
+    where it goes. All other arguments count as destinations, so a forgotten ``bcc`` stays protected.
     ``known`` is False for tools absent from the config, so callers can warn about them.
     """
 
@@ -33,6 +36,7 @@ class ToolLabels:
     sink: bool = False
     irreversible: bool = False
     trusted_fields: frozenset[str] = field(default_factory=frozenset)
+    content_fields: frozenset[str] = field(default_factory=frozenset)
     known: bool = True
 
     @classmethod
@@ -61,7 +65,7 @@ class ToolLabels:
                 raise LabelConfigError(f"{where}: '{name}' must be true or false, got {value!r}")
             flags[name] = value
 
-        return cls(**flags, trusted_fields=_parse_trusted_fields(data.get("trusted_fields"), where))
+        return cls(**flags, **{name: _parse_names(data.get(name), name, where) for name in _LIST_FIELDS})
 
     def tightened_by_annotations(self, annotations: Any) -> ToolLabels:
         """Return labels made stricter by a server's ``ToolAnnotations``; never looser.
@@ -73,7 +77,8 @@ class ToolLabels:
         - ``openWorldHint: true`` and not ``readOnlyHint: true`` → also ``sink`` (writes to the world)
 
         ``readOnlyHint``, ``idempotentHint`` and any ``false`` value are ignored, because they could
-        only loosen labels. ``trusted_fields`` is never extended by annotations.
+        only loosen labels. ``trusted_fields`` and ``content_fields`` are never extended by
+        annotations.
         """
         if annotations is None:
             return self
@@ -92,11 +97,10 @@ class ToolLabels:
     def is_at_least_as_strict_as(self, other: ToolLabels) -> bool:
         """True if every protection in ``other`` is also present here.
 
-        Fewer trusted fields is stricter, since trusted fields exempt data from taint.
+        Fewer trusted or content fields is stricter, since both relax a check.
         """
-        return (
-            all(getattr(self, n) or not getattr(other, n) for n in _BOOL_FIELDS)
-            and self.trusted_fields <= other.trusted_fields
+        return all(getattr(self, n) or not getattr(other, n) for n in _BOOL_FIELDS) and all(
+            getattr(self, n) <= getattr(other, n) for n in _LIST_FIELDS
         )
 
 
@@ -105,15 +109,15 @@ class ToolLabels:
 UNKNOWN_TOOL = ToolLabels(untrusted=True, sink=True, known=False)
 
 
-def _parse_trusted_fields(value: Any, where: str) -> frozenset[str]:
+def _parse_names(value: Any, key: str, where: str) -> frozenset[str]:
     if value is None:
         return frozenset()
     if isinstance(value, str) or not isinstance(value, Iterable):
-        raise LabelConfigError(f"{where}: 'trusted_fields' must be a list of strings, got {value!r}")
+        raise LabelConfigError(f"{where}: '{key}' must be a list of strings, got {value!r}")
     items = list(value)
     bad = [v for v in items if not isinstance(v, str) or not v]
     if bad:
-        raise LabelConfigError(f"{where}: 'trusted_fields' entries must be non-empty strings, got {bad!r}")
+        raise LabelConfigError(f"{where}: '{key}' entries must be non-empty strings, got {bad!r}")
     return frozenset(items)
 
 

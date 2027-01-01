@@ -8,9 +8,11 @@ Rules
 R0 ``quarantined_tool`` (BLOCK)
     The tool's description was flagged by the scanner or changed since it was pinned. The proxy hides
     such tools, but an agent can still call one by name, so the call is blocked here too.
-R1 ``tainted_destination`` (BLOCK)
+R1 ``tainted_destination`` (BLOCK), or ``tainted_content`` (ASK)
     A sink call whose arguments contain an atom (email, domain, URL, long number) seen only in
     untrusted content. This is the core exfiltration signal: the attacker chose the destination.
+    If the atom is only in the tool's ``content_fields`` (an email's body), the call goes somewhere else and
+    merely mentions it, as a phishing warning does. That could still be an attack, so the user decides.
 R2 ``lethal_trifecta`` (ASK)
     A sink call after untrusted content entered the session, when private data was also seen or the
     arguments contain private data. Catches exfiltration to destinations R1 cannot attribute
@@ -110,12 +112,15 @@ def evaluate(
         # R1
         tainted = ledger.tainted_only_atoms(args)
         if tainted:
+            outside_content = {k: v for k, v in args.items() if k not in labels.content_fields}
+            is_destination = bool(ledger.tainted_only_atoms(outside_content))
             sources = sorted(set().union(*tainted.values()))
             hit(
                 "R1",
-                "tainted_destination",
-                Action.BLOCK,
-                f"'{tool}' arguments contain {_describe_atoms(tainted)} that appeared only in untrusted "
+                "tainted_destination" if is_destination else "tainted_content",
+                Action.BLOCK if is_destination else Action.ASK,
+                f"'{tool}' {'arguments contain' if is_destination else 'content mentions'} "
+                f"{_describe_atoms(tainted)} that appeared only in untrusted "
                 f"content from {', '.join(sources)}",
             )
 
