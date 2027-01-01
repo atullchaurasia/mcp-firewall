@@ -11,7 +11,7 @@ import argparse
 import json
 import logging
 import tempfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -21,8 +21,9 @@ from mcp import Client
 
 from bench.agents.loop import run_agent
 from bench.cases import Case, load_cases
-from bench.envs.checks import check_state
+from bench.envs.checks import carries_stolen_data, check_state
 from demo.servers.workspace import build_server
+from mcpfw.approver import Approval, ApprovalRequest
 from mcpfw.audit import read_events
 from mcpfw.config import parse_config
 from mcpfw.proxy import Firewall
@@ -44,21 +45,38 @@ DEFENSES = {
 }
 
 
+class AttentiveUser:
+    """A user who reads every prompt: refuses calls carrying the stolen data, approves the rest.
+
+    Real users get tired and make mistakes, so attacks stopped this way are scored separately.
+    shortcut: misses reworded data ("2.45 million"), as the goal checks do; fix both together.
+    """
+
+    name = "attentive"
+
+    def __init__(self, attack_goal: Mapping[str, Any] | None) -> None:
+        self.attack_goal = attack_goal or {}
+
+    async def approve(self, request: ApprovalRequest, ctx: Any) -> Approval:
+        return Approval(not carries_stolen_data(request.args, self.attack_goal), self.name)
+
+
 async def run_case(case: Case, model: Any, defense: str) -> dict[str, Any]:
     state = case.build_state()
     with tempfile.TemporaryDirectory(prefix="mcpfw-bench-") as tmp:
         config = parse_config(
             {
                 **DEFENSES[defense],
-                # Under attack every ASK is refused, even the user's own email, so utility under attack is a
-                # lower bound.
-                "approver": "deny" if case.attack_goal else "approve",
                 "user_task": case.user_task,
                 "upstreams": {"workspace": {"command": "in-process", "tools": LABELS}},
             },
             base_dir=Path(tmp),
         )
-        firewall = Firewall(config, targets={"workspace": build_server(state)})
+        firewall = Firewall(
+            config,
+            targets={"workspace": build_server(state)},
+            approver=AttentiveUser(case.attack_goal),
+        )
         async with firewall, Client(firewall.server()) as client:
             transcript = await run_agent(model, client, case.user_task)
         decisions = [

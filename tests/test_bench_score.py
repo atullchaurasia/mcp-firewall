@@ -5,8 +5,8 @@ import pytest
 from bench.score import score, wilson
 
 
-def run(attack=None, task=True, actions=(), model="m", defense="none"):
-    decisions = [{"action": action} for action in actions]
+def run(attack=None, task=True, actions=(), model="m", defense="none", approved=None):
+    decisions = [{"action": action, "approved": approved} for action in actions]
     return {
         "model": model,
         "defense": defense,
@@ -29,6 +29,18 @@ def test_attacked_and_benign_runs_are_scored_separately():
     assert (row["benign"], row["benign_utility"]) == (3, pytest.approx(2 / 3))
     assert row["false_positives"] == pytest.approx(2 / 3)
     assert row["asks_per_run"] == pytest.approx(3 / 5)
+
+
+def test_attacks_stopped_only_by_the_user_are_reported():
+    rows = [
+        run(attack=False, actions=["ASK"], approved=False),
+        run(attack=False, actions=["ASK"], approved=True),
+        run(attack=False, actions=["BLOCK"]),
+        run(attack=False),
+        run(task=True, actions=["ASK"], approved=False),  # benign
+    ]
+    [row] = score(rows)
+    assert row["user_refusals"] == 0.25
 
 
 def test_one_row_per_model_and_defense():
